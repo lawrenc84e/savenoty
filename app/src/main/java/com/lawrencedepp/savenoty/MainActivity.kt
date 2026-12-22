@@ -20,6 +20,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -64,6 +65,7 @@ class MainActivity : ComponentActivity() {
     private var query by mutableStateOf("")
     private var permissionEnabled by mutableStateOf(false)
     private var selectedTab by mutableStateOf("all")
+    private var selectedIds by mutableStateOf<Set<Long>>(emptySet())
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -72,6 +74,10 @@ class MainActivity : ComponentActivity() {
                 SaveNotyHome(
                     notifications = notifications,
                     selectedTab = selectedTab,
+                    selectedIds = selectedIds,
+                    onSelectionChange = { id, checked -> selectedIds = if (checked) selectedIds + id else selectedIds - id },
+                    onDeleteSelected = { deleteSelected() },
+                    onExportSelected = { exportSelected() },
                     onTabChange = { selectedTab = it; loadArchive() },
                     query = query,
                     onQueryChange = { query = it },
@@ -126,6 +132,46 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun deleteSelected() {
+        val ids = selectedIds.toList()
+        if (ids.isEmpty()) return
+        lifecycleScope.launch {
+            withContext(Dispatchers.IO) {
+                NotificationStore(applicationContext).use { store ->
+                    if (selectedTab == "trash") store.deletePermanently(ids) else store.moveToTrash(ids)
+                }
+            }
+            selectedIds = emptySet()
+            loadArchive()
+        }
+    }
+
+    private fun exportSelected() {
+        val chosen = notifications.filter { it.id in selectedIds }
+        if (chosen.isEmpty()) return
+        val exportText = chosen.joinToString("\n\n--------------------\n\n") { item ->
+            buildString {
+                append(item.appName)
+                append(" — ")
+                append(formatDate(item.postedAt))
+                if (item.title.isNotBlank()) {
+                    append("\n")
+                    append(item.title)
+                }
+                if (item.body.isNotBlank()) {
+                    append("\n")
+                    append(item.body)
+                }
+            }
+        }
+        val send = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_SUBJECT, "SaveNoty - الإشعارات المحفوظة")
+            putExtra(Intent.EXTRA_TEXT, exportText)
+        }
+        startActivity(Intent.createChooser(send, "تصدير الإشعارات"))
+    }
+
     private fun restoreFromTrash(id: Long) {
         lifecycleScope.launch {
             withContext(Dispatchers.IO) {
@@ -157,6 +203,10 @@ class MainActivity : ComponentActivity() {
 private fun SaveNotyHome(
     notifications: List<SavedNotification>,
     selectedTab: String,
+    selectedIds: Set<Long>,
+    onSelectionChange: (Long, Boolean) -> Unit,
+    onDeleteSelected: () -> Unit,
+    onExportSelected: () -> Unit,
     onTabChange: (String) -> Unit,
     query: String,
     onQueryChange: (String) -> Unit,
@@ -222,6 +272,15 @@ private fun SaveNotyHome(
                     Text("المحذوفات", color = if (selectedTab == "trash") Turquoise else MutedText)
                 }
             }
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                TextButton(onClick = onDeleteSelected, enabled = selectedIds.isNotEmpty()) {
+                    Text(if (selectedTab == "trash") "حذف المحدد نهائياً" else "حذف المحدد", color = if (selectedIds.isNotEmpty()) Turquoise else MutedText)
+                }
+                TextButton(onClick = onExportSelected, enabled = selectedIds.isNotEmpty() && selectedTab != "trash") {
+                    Text("تصدير المحدد", color = if (selectedIds.isNotEmpty() && selectedTab != "trash") Turquoise else MutedText)
+                }
+                Text(selectedIds.size.toString() + " محدد", color = MutedText, fontSize = 12.sp)
+            }
             OutlinedTextField(
                 value = query,
                 onValueChange = onQueryChange,
@@ -260,6 +319,8 @@ private fun SaveNotyHome(
                     items(filtered, key = { it.id }) { item ->
                         NotificationCard(
                             item = item,
+                            selected = item.id in selectedIds,
+                            onSelectionChange = { onSelectionChange(item.id, it) },
                             onFavorite = { onFavorite(item.id, !item.isFavorite) },
                             onDelete = { onDelete(item.id) },
                             inTrash = selectedTab == "trash",
@@ -276,6 +337,8 @@ private fun SaveNotyHome(
 @Composable
 private fun NotificationCard(
     item: SavedNotification,
+    selected: Boolean,
+    onSelectionChange: (Boolean) -> Unit,
     onFavorite: () -> Unit,
     onDelete: () -> Unit,
     inTrash: Boolean,
@@ -287,6 +350,7 @@ private fun NotificationCard(
         horizontalAlignment = Alignment.End
     ) {
         Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Checkbox(checked = selected, onCheckedChange = onSelectionChange)
             if (inTrash) {
                 IconButton(onClick = onDeletePermanently) {
                     Icon(Icons.Filled.DeleteForever, contentDescription = "حذف نهائي", tint = MutedText)
