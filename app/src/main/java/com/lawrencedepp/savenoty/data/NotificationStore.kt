@@ -21,7 +21,7 @@ class NotificationStore(context: Context) :
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL(
             """CREATE TABLE notifications (
-                notification_key TEXT PRIMARY KEY NOT NULL,
+                id INTEGER PRIMARY KEY AUTOINCREMENT,\n                notification_key TEXT NOT NULL UNIQUE,
                 package_name TEXT NOT NULL,
                 app_name TEXT NOT NULL,
                 title TEXT NOT NULL,
