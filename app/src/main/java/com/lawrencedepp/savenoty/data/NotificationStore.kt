@@ -68,7 +68,7 @@ class NotificationStore(context: Context) :
         val result = mutableListOf<SavedNotification>()
         readableDatabase.query(
             "notifications",
-            arrayOf("_id", "package_name", "app_name", "title", "body", "posted_at", "is_favorite"),
+            arrayOf("id", "package_name", "app_name", "title", "body", "posted_at", "is_favorite"),
             null, null, null, null, "posted_at DESC", limit.toString()
         ).use { cursor ->
             while (cursor.moveToNext()) {
