@@ -54,9 +54,14 @@ class NotificationStore(context: Context) :
             put("body", body)
             put("posted_at", postedAt)
         }
-        writableDatabase.insertWithOnConflict(
-            "notifications", null, values, SQLiteDatabase.CONFLICT_REPLACE
+        val updated = writableDatabase.update(
+            "notifications", values, "notification_key = ?", arrayOf(key)
         )
+        if (updated == 0) {
+            writableDatabase.insertWithOnConflict(
+                "notifications", null, values, SQLiteDatabase.CONFLICT_IGNORE
+            )
+        }
     }
 
     fun recent(limit: Int = 300): List<SavedNotification> {
