@@ -64,6 +64,8 @@ class MainActivity : ComponentActivity() {
     private var notifications by mutableStateOf<List<SavedNotification>>(emptyList())
     private var query by mutableStateOf("")
     private var permissionEnabled by mutableStateOf(false)
+    private var listenerConnected by mutableStateOf(false)
+    private var captureError by mutableStateOf<String?>(null)
     private var selectedTab by mutableStateOf("all")
     private var selectedIds by mutableStateOf<Set<Long>>(emptySet())
 
@@ -82,6 +84,8 @@ class MainActivity : ComponentActivity() {
                     query = query,
                     onQueryChange = { query = it },
                     permissionEnabled = permissionEnabled,
+                    listenerConnected = listenerConnected,
+                    captureError = captureError,
                     onEnableNotifications = {
                         startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
                     },
@@ -97,6 +101,9 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         permissionEnabled = isNotificationAccessEnabled()
+        val status = getSharedPreferences("savenoty_status", MODE_PRIVATE)
+        listenerConnected = status.getBoolean("listener_connected", false)
+        captureError = status.getString("last_capture_error", null)
         loadArchive()
     }
 
@@ -211,6 +218,8 @@ private fun SaveNotyHome(
     query: String,
     onQueryChange: (String) -> Unit,
     permissionEnabled: Boolean,
+    listenerConnected: Boolean,
+    captureError: String?,
     onEnableNotifications: () -> Unit,
     onFavorite: (Long, Boolean) -> Unit,
     onDelete: (Long) -> Unit,
@@ -240,10 +249,18 @@ private fun SaveNotyHome(
                 horizontalAlignment = Alignment.End
             ) {
                 Text(
-                    if (permissionEnabled) "خدمة الوصول إلى الإشعارات مفعّلة" else "يلزم تفعيل الوصول إلى الإشعارات",
-                    color = if (permissionEnabled) Turquoise else PrimaryText,
+                    when {
+                        !permissionEnabled -> "يلزم تفعيل الوصول إلى الإشعارات"
+                        listenerConnected -> "خدمة التقاط الإشعارات متصلة"
+                        else -> "الصلاحية مفعّلة — بانتظار اتصال خدمة الالتقاط"
+                    },
+                    color = if (permissionEnabled && listenerConnected) Turquoise else PrimaryText,
                     fontWeight = FontWeight.SemiBold
                 )
+                if (!captureError.isNullOrBlank()) {
+                    Spacer(Modifier.height(5.dp))
+                    Text("تنبيه: $captureError", color = Color(0xFFFFB36B), fontSize = 12.sp)
+                }
                 Spacer(Modifier.height(6.dp))
                 Text(
                     "تُحفظ الإشعارات الجديدة محلياً على هذا الجهاز.",
