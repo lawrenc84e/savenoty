@@ -78,7 +78,7 @@ class MainActivity : ComponentActivity() {
                     onSelectionChange = { id, checked -> selectedIds = if (checked) selectedIds + id else selectedIds - id },
                     onDeleteSelected = { deleteSelected() },
                     onExportSelected = { exportSelected() },
-                    onTabChange = { selectedTab = it; loadArchive() },
+                    onTabChange = { selectedTab = it; selectedIds = emptySet(); loadArchive() },
                     query = query,
                     onQueryChange = { query = it },
                     permissionEnabled = permissionEnabled,
