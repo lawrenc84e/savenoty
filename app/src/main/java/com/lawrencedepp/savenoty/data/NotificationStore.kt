@@ -12,11 +12,12 @@ data class SavedNotification(
     val title: String,
     val body: String,
     val postedAt: Long,
-    val isFavorite: Boolean
+    val isFavorite: Boolean,
+    val deletedAt: Long?
 )
 
 class NotificationStore(context: Context) :
-    SQLiteOpenHelper(context.applicationContext, "savenoty.db", null, 1) {
+    SQLiteOpenHelper(context.applicationContext, "savenoty.db", null, 2) {
 
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL(
@@ -27,7 +28,8 @@ class NotificationStore(context: Context) :
                 title TEXT NOT NULL,
                 body TEXT NOT NULL,
                 posted_at INTEGER NOT NULL,
-                is_favorite INTEGER NOT NULL DEFAULT 0
+                is_favorite INTEGER NOT NULL DEFAULT 0,
+                deleted_at INTEGER
             )"""
         )
         db.execSQL("CREATE INDEX idx_notifications_posted_at ON notifications(posted_at DESC)")
@@ -35,7 +37,9 @@ class NotificationStore(context: Context) :
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        // Keep this database versioned; future changes must use non-destructive migrations.
+        if (oldVersion < 2) {
+            db.execSQL("ALTER TABLE notifications ADD COLUMN deleted_at INTEGER")
+        }
     }
 
     fun save(
@@ -68,8 +72,8 @@ class NotificationStore(context: Context) :
         val result = mutableListOf<SavedNotification>()
         readableDatabase.query(
             "notifications",
-            arrayOf("id", "package_name", "app_name", "title", "body", "posted_at", "is_favorite"),
-            null, null, null, null, "posted_at DESC", limit.toString()
+            arrayOf("id", "package_name", "app_name", "title", "body", "posted_at", "is_favorite", "deleted_at"),
+            "deleted_at IS NULL", null, null, null, "posted_at DESC", limit.toString()
         ).use { cursor ->
             while (cursor.moveToNext()) {
                 result += SavedNotification(
@@ -79,7 +83,8 @@ class NotificationStore(context: Context) :
                     title = cursor.getString(3),
                     body = cursor.getString(4),
                     postedAt = cursor.getLong(5),
-                    isFavorite = cursor.getInt(6) == 1
+                    isFavorite = cursor.getInt(6) == 1,
+                    deletedAt = if (cursor.isNull(7)) null else cursor.getLong(7)
                 )
             }
         }
