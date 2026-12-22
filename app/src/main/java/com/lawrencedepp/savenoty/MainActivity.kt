@@ -21,6 +21,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -66,7 +72,9 @@ class MainActivity : ComponentActivity() {
                     permissionEnabled = permissionEnabled,
                     onEnableNotifications = {
                         startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
-                    }
+                    },
+                    onFavorite = { id, favorite -> updateFavorite(id, favorite) },
+                    onDelete = { id -> moveToTrash(id) }
                 )
             }
         }
@@ -76,6 +84,28 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         permissionEnabled = isNotificationAccessEnabled()
         lifecycleScope.launch {
+            notifications = withContext(Dispatchers.IO) {
+                NotificationStore(applicationContext).use { it.recent() }
+            }
+        }
+    }
+
+    private fun updateFavorite(id: Long, favorite: Boolean) {
+        lifecycleScope.launch {
+            withContext(Dispatchers.IO) {
+                NotificationStore(applicationContext).use { it.setFavorite(id, favorite) }
+            }
+            notifications = withContext(Dispatchers.IO) {
+                NotificationStore(applicationContext).use { it.recent() }
+            }
+        }
+    }
+
+    private fun moveToTrash(id: Long) {
+        lifecycleScope.launch {
+            withContext(Dispatchers.IO) {
+                NotificationStore(applicationContext).use { it.moveToTrash(listOf(id)) }
+            }
             notifications = withContext(Dispatchers.IO) {
                 NotificationStore(applicationContext).use { it.recent() }
             }
@@ -97,7 +127,9 @@ private fun SaveNotyHome(
     query: String,
     onQueryChange: (String) -> Unit,
     permissionEnabled: Boolean,
-    onEnableNotifications: () -> Unit
+    onEnableNotifications: () -> Unit,
+    onFavorite: (Long, Boolean) -> Unit,
+    onDelete: (Long) -> Unit
 ) {
     val filtered = notifications.filter {
         query.isBlank() ||
@@ -179,7 +211,11 @@ private fun SaveNotyHome(
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     items(filtered, key = { it.id }) { item ->
-                        NotificationCard(item)
+                        NotificationCard(
+                            item = item,
+                            onFavorite = { onFavorite(item.id, !item.isFavorite) },
+                            onDelete = { onDelete(item.id) }
+                        )
                     }
                 }
             }
@@ -188,14 +224,31 @@ private fun SaveNotyHome(
 }
 
 @Composable
-private fun NotificationCard(item: SavedNotification) {
+private fun NotificationCard(
+    item: SavedNotification,
+    onFavorite: () -> Unit,
+    onDelete: () -> Unit
+) {
     Column(
         modifier = Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(14.dp)).padding(13.dp),
         horizontalAlignment = Alignment.End
     ) {
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(formatDate(item.postedAt), color = MutedText, fontSize = 11.sp)
-            Text(item.appName, color = Turquoise, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onDelete) {
+                Icon(Icons.Filled.DeleteOutline, contentDescription = "نقل إلى المحذوفات", tint = MutedText)
+            }
+            IconButton(onClick = onFavorite) {
+                Icon(
+                    if (item.isFavorite) Icons.Filled.Star else Icons.Filled.StarBorder,
+                    contentDescription = "تبديل المفضلة",
+                    tint = if (item.isFavorite) Turquoise else MutedText
+                )
+            }
+            Spacer(Modifier.weight(1f))
+            Column(horizontalAlignment = Alignment.End) {
+                Text(item.appName, color = Turquoise, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                Text(formatDate(item.postedAt), color = MutedText, fontSize = 11.sp)
+            }
         }
         if (item.title.isNotBlank()) {
             Spacer(Modifier.height(5.dp))
