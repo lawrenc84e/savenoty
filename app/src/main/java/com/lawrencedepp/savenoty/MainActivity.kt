@@ -1,5 +1,6 @@
 package com.lawrencedepp.savenoty
 
+import android.content.ComponentName
 import android.content.Intent
 import android.os.Bundle
 import android.provider.Settings
@@ -8,17 +9,24 @@ import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -26,6 +34,15 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.lifecycleScope
+import com.lawrencedepp.savenoty.data.NotificationStore
+import com.lawrencedepp.savenoty.data.SavedNotification
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 private val Charcoal = Color(0xFF171B20)
 private val Panel = Color(0xFF242B32)
@@ -34,11 +51,19 @@ private val PrimaryText = Color(0xFFF1F4F5)
 private val MutedText = Color(0xFFAAB4BC)
 
 class MainActivity : ComponentActivity() {
+    private var notifications by mutableStateOf<List<SavedNotification>>(emptyList())
+    private var query by mutableStateOf("")
+    private var permissionEnabled by mutableStateOf(false)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
             MaterialTheme {
                 SaveNotyHome(
+                    notifications = notifications,
+                    query = query,
+                    onQueryChange = { query = it },
+                    permissionEnabled = permissionEnabled,
                     onEnableNotifications = {
                         startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
                     }
@@ -46,59 +71,142 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
+
+    override fun onResume() {
+        super.onResume()
+        permissionEnabled = isNotificationAccessEnabled()
+        lifecycleScope.launch {
+            notifications = withContext(Dispatchers.IO) {
+                NotificationStore(applicationContext).use { it.recent() }
+            }
+        }
+    }
+
+    private fun isNotificationAccessEnabled(): Boolean {
+        val expected = ComponentName(this, com.lawrencedepp.savenoty.notification.SaveNotyListenerService::class.java)
+        val enabled = Settings.Secure.getString(
+            contentResolver, "enabled_notification_listeners"
+        ) ?: return false
+        return enabled.split(':').any { ComponentName.unflattenFromString(it) == expected }
+    }
 }
 
 @Composable
-private fun SaveNotyHome(onEnableNotifications: () -> Unit) {
-    Surface(
-        modifier = Modifier.fillMaxSize(),
-        color = Charcoal
-    ) {
+private fun SaveNotyHome(
+    notifications: List<SavedNotification>,
+    query: String,
+    onQueryChange: (String) -> Unit,
+    permissionEnabled: Boolean,
+    onEnableNotifications: () -> Unit
+) {
+    val filtered = notifications.filter {
+        query.isBlank() ||
+            it.title.contains(query, ignoreCase = true) ||
+            it.body.contains(query, ignoreCase = true) ||
+            it.appName.contains(query, ignoreCase = true)
+    }
+
+    Surface(modifier = Modifier.fillMaxSize(), color = Charcoal) {
         Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(Charcoal)
-                .padding(horizontal = 24.dp, vertical = 32.dp),
-            horizontalAlignment = Alignment.End,
-            verticalArrangement = Arrangement.Top
+            modifier = Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 22.dp),
+            horizontalAlignment = Alignment.End
         ) {
-            Text(
-                text = "SaveNoty",
-                color = Turquoise,
-                fontSize = 30.sp,
-                fontWeight = FontWeight.Bold
-            )
-            Spacer(Modifier.height(8.dp))
-            Text(
-                text = "مساحة آمنة لإشعاراتك",
-                color = PrimaryText,
-                fontSize = 20.sp,
-                fontWeight = FontWeight.SemiBold
-            )
-            Spacer(Modifier.height(24.dp))
+            Text("SaveNoty", color = Turquoise, fontSize = 29.sp, fontWeight = FontWeight.Bold)
+            Text("laweence depp", color = MutedText, fontSize = 12.sp)
+            Spacer(Modifier.height(5.dp))
+            Text("أرشيف إشعاراتك المحلي", color = PrimaryText, fontSize = 18.sp)
+            Spacer(Modifier.height(14.dp))
+
             Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(Panel, RoundedCornerShape(20.dp))
-                    .padding(20.dp),
+                modifier = Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(16.dp)).padding(14.dp),
                 horizontalAlignment = Alignment.End
             ) {
-                Text("ابدأ بربط خدمة الإشعارات", color = PrimaryText, fontSize = 17.sp)
-                Spacer(Modifier.height(8.dp))
                 Text(
-                    "يحتاج التطبيق إلى إذنك للوصول إلى الإشعارات وحفظها على هذا الجهاز.",
-                    color = MutedText,
-                    fontSize = 14.sp
+                    if (permissionEnabled) "خدمة الوصول إلى الإشعارات مفعّلة" else "يلزم تفعيل الوصول إلى الإشعارات",
+                    color = if (permissionEnabled) Turquoise else PrimaryText,
+                    fontWeight = FontWeight.SemiBold
                 )
-                Spacer(Modifier.height(18.dp))
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    "تُحفظ الإشعارات الجديدة محلياً على هذا الجهاز.",
+                    color = MutedText,
+                    fontSize = 13.sp
+                )
+                Spacer(Modifier.height(10.dp))
                 Button(
                     onClick = onEnableNotifications,
                     colors = ButtonDefaults.buttonColors(containerColor = Turquoise),
-                    shape = RoundedCornerShape(12.dp)
+                    shape = RoundedCornerShape(10.dp)
                 ) {
-                    Text("فتح إعدادات الإشعارات", color = Charcoal)
+                    Text(if (permissionEnabled) "إدارة صلاحية الإشعارات" else "تفعيل حفظ الإشعارات", color = Charcoal)
+                }
+            }
+
+            Spacer(Modifier.height(14.dp))
+            OutlinedTextField(
+                value = query,
+                onValueChange = onQueryChange,
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+                label = { Text("ابحث في الإشعارات") },
+                shape = RoundedCornerShape(12.dp)
+            )
+            Spacer(Modifier.height(10.dp))
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("${filtered.size} إشعار", color = MutedText, fontSize = 13.sp)
+                Text("الأحدث أولاً", color = MutedText, fontSize = 13.sp)
+            }
+            Spacer(Modifier.height(8.dp))
+            if (filtered.isEmpty()) {
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(top = 34.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Text(
+                        if (notifications.isEmpty()) "لم تُحفظ إشعارات بعد" else "لا توجد نتائج مطابقة",
+                        color = PrimaryText,
+                        fontSize = 16.sp
+                    )
+                    Text(
+                        "ستظهر هنا الإشعارات التي تصل بعد تفعيل الخدمة.",
+                        color = MutedText,
+                        fontSize = 13.sp
+                    )
+                }
+            } else {
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    items(filtered, key = { it.id }) { item ->
+                        NotificationCard(item)
+                    }
                 }
             }
         }
     }
 }
+
+@Composable
+private fun NotificationCard(item: SavedNotification) {
+    Column(
+        modifier = Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(14.dp)).padding(13.dp),
+        horizontalAlignment = Alignment.End
+    ) {
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text(formatDate(item.postedAt), color = MutedText, fontSize = 11.sp)
+            Text(item.appName, color = Turquoise, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+        }
+        if (item.title.isNotBlank()) {
+            Spacer(Modifier.height(5.dp))
+            Text(item.title, color = PrimaryText, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+        }
+        if (item.body.isNotBlank()) {
+            Spacer(Modifier.height(4.dp))
+            Text(item.body, color = MutedText, fontSize = 13.sp)
+        }
+    }
+}
+
+private fun formatDate(time: Long): String =
+    SimpleDateFormat("yyyy/MM/dd  HH:mm", Locale.getDefault()).format(Date(time))
