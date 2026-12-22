@@ -55,6 +55,9 @@ class NotificationStore(context: Context) :
             db.rawQuery("PRAGMA table_info(notifications)", null).use { cursor ->
                 while (cursor.moveToNext()) columns += cursor.getString(1)
             }
+            val idExpr = if ("id" in columns) "id" else "rowid"
+            val favoriteExpr = if ("is_favorite" in columns) "is_favorite" else "0"
+            val deletedExpr = if ("deleted_at" in columns) "deleted_at" else "NULL"
             val senderExpr = if ("sender" in columns) "sender" else "''"
             val revisionExpr = if ("revision_no" in columns) "revision_no" else "1"
             val previousExpr = if ("previous_version_id" in columns) "previous_version_id" else "NULL"
@@ -65,8 +68,8 @@ class NotificationStore(context: Context) :
                    (id, notification_key, package_name, app_name, title, body, posted_at,
                     is_favorite, deleted_at, sender, revision_no, previous_version_id,
                     attachment_path, event_fingerprint)
-                   SELECT id, notification_key, package_name, app_name, title, body, posted_at,
-                          is_favorite, deleted_at, $senderExpr, $revisionExpr, $previousExpr,
+                   SELECT $idExpr, notification_key, package_name, app_name, title, body, posted_at,
+                          $favoriteExpr, $deletedExpr, $senderExpr, $revisionExpr, $previousExpr,
                           $attachmentExpr, $fingerprintExpr
                    FROM notifications"""
             )
