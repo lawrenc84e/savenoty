@@ -22,7 +22,8 @@ class NotificationStore(context: Context) :
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL(
             """CREATE TABLE notifications (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,\n                notification_key TEXT NOT NULL UNIQUE,
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                notification_key TEXT NOT NULL UNIQUE,
                 package_name TEXT NOT NULL,
                 app_name TEXT NOT NULL,
                 title TEXT NOT NULL,
@@ -68,12 +69,72 @@ class NotificationStore(context: Context) :
         }
     }
 
-    fun recent(limit: Int = 300): List<SavedNotification> {
+    fun setFavorite(id: Long, favorite: Boolean) {
+        writableDatabase.update(
+            "notifications",
+            ContentValues().apply { put("is_favorite", if (favorite) 1 else 0) },
+            "id = ? AND deleted_at IS NULL",
+            arrayOf(id.toString())
+        )
+    }
+
+    fun moveToTrash(ids: Collection<Long>) {
+        if (ids.isEmpty()) return
+        val now = System.currentTimeMillis()
+        writableDatabase.beginTransaction()
+        try {
+            ids.forEach { id ->
+                writableDatabase.update(
+                    "notifications",
+                    ContentValues().apply { put("deleted_at", now) },
+                    "id = ? AND deleted_at IS NULL",
+                    arrayOf(id.toString())
+                )
+            }
+            writableDatabase.setTransactionSuccessful()
+        } finally {
+            writableDatabase.endTransaction()
+        }
+    }
+
+    fun restore(ids: Collection<Long>) {
+        if (ids.isEmpty()) return
+        ids.forEach { id ->
+            writableDatabase.update(
+                "notifications",
+                ContentValues().apply { putNull("deleted_at") },
+                "id = ?",
+                arrayOf(id.toString())
+            )
+        }
+    }
+
+    fun deletePermanently(ids: Collection<Long>) {
+        if (ids.isEmpty()) return
+        ids.forEach { id ->
+            writableDatabase.delete("notifications", "id = ?", arrayOf(id.toString()))
+        }
+    }
+
+    fun recent(limit: Int = 300): List<SavedNotification> =
+        readNotifications("deleted_at IS NULL", limit)
+
+    fun trash(limit: Int = 300): List<SavedNotification> =
+        readNotifications("deleted_at IS NOT NULL", limit, "deleted_at DESC")
+
+    fun favorites(limit: Int = 300): List<SavedNotification> =
+        readNotifications("deleted_at IS NULL AND is_favorite = 1", limit)
+
+    private fun readNotifications(
+        selection: String,
+        limit: Int,
+        orderBy: String = "posted_at DESC"
+    ): List<SavedNotification> {
         val result = mutableListOf<SavedNotification>()
         readableDatabase.query(
             "notifications",
             arrayOf("id", "package_name", "app_name", "title", "body", "posted_at", "is_favorite", "deleted_at"),
-            "deleted_at IS NULL", null, null, null, "posted_at DESC", limit.toString()
+            selection, null, null, null, orderBy, limit.toString()
         ).use { cursor ->
             while (cursor.moveToNext()) {
                 result += SavedNotification(
