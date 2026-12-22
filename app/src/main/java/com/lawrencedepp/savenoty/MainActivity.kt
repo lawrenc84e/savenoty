@@ -122,9 +122,7 @@ class MainActivity : ComponentActivity() {
             withContext(Dispatchers.IO) {
                 NotificationStore(applicationContext).use { it.moveToTrash(listOf(id)) }
             }
-            notifications = withContext(Dispatchers.IO) {
-                NotificationStore(applicationContext).use { it.recent() }
-            }
+            loadArchive()
         }
     }
 
