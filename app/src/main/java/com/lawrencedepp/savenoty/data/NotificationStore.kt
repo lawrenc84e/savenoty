@@ -39,7 +39,37 @@ class NotificationStore(context: Context) :
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
         if (oldVersion < 2) {
-            db.execSQL("ALTER TABLE notifications ADD COLUMN deleted_at INTEGER")
+            val columns = mutableSetOf<String>()
+            db.rawQuery("PRAGMA table_info(notifications)", null).use { cursor ->
+                while (cursor.moveToNext()) columns += cursor.getString(1)
+            }
+            if ("id" !in columns) {
+                db.execSQL(
+                    """CREATE TABLE notifications_new (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        notification_key TEXT NOT NULL UNIQUE,
+                        package_name TEXT NOT NULL,
+                        app_name TEXT NOT NULL,
+                        title TEXT NOT NULL,
+                        body TEXT NOT NULL,
+                        posted_at INTEGER NOT NULL,
+                        is_favorite INTEGER NOT NULL DEFAULT 0,
+                        deleted_at INTEGER
+                    )"""
+                )
+                db.execSQL(
+                    """INSERT INTO notifications_new
+                       (notification_key, package_name, app_name, title, body, posted_at, is_favorite)
+                       SELECT notification_key, package_name, app_name, title, body, posted_at, is_favorite
+                       FROM notifications"""
+                )
+                db.execSQL("DROP TABLE notifications")
+                db.execSQL("ALTER TABLE notifications_new RENAME TO notifications")
+            } else {
+                db.execSQL("ALTER TABLE notifications ADD COLUMN deleted_at INTEGER")
+            }
+            db.execSQL("CREATE INDEX IF NOT EXISTS idx_notifications_posted_at ON notifications(posted_at DESC)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS idx_notifications_package ON notifications(package_name)")
         }
     }
 
