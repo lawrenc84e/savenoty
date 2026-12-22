@@ -23,8 +23,11 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.TextButton
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.DeleteForever
+import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material3.OutlinedTextField
@@ -60,6 +63,7 @@ class MainActivity : ComponentActivity() {
     private var notifications by mutableStateOf<List<SavedNotification>>(emptyList())
     private var query by mutableStateOf("")
     private var permissionEnabled by mutableStateOf(false)
+    private var selectedTab by mutableStateOf("all")
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -67,6 +71,8 @@ class MainActivity : ComponentActivity() {
             MaterialTheme {
                 SaveNotyHome(
                     notifications = notifications,
+                    selectedTab = selectedTab,
+                    onTabChange = { selectedTab = it; loadArchive() },
                     query = query,
                     onQueryChange = { query = it },
                     permissionEnabled = permissionEnabled,
@@ -74,7 +80,9 @@ class MainActivity : ComponentActivity() {
                         startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
                     },
                     onFavorite = { id, favorite -> updateFavorite(id, favorite) },
-                    onDelete = { id -> moveToTrash(id) }
+                    onDelete = { id -> moveToTrash(id) },
+                    onRestore = { id -> restoreFromTrash(id) },
+                    onDeletePermanently = { id -> deletePermanently(id) }
                 )
             }
         }
@@ -83,9 +91,19 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         permissionEnabled = isNotificationAccessEnabled()
+        loadArchive()
+    }
+
+    private fun loadArchive() {
         lifecycleScope.launch {
             notifications = withContext(Dispatchers.IO) {
-                NotificationStore(applicationContext).use { it.recent() }
+                NotificationStore(applicationContext).use { store ->
+                    when (selectedTab) {
+                        "favorites" -> store.favorites()
+                        "trash" -> store.trash()
+                        else -> store.recent()
+                    }
+                }
             }
         }
     }
@@ -95,9 +113,7 @@ class MainActivity : ComponentActivity() {
             withContext(Dispatchers.IO) {
                 NotificationStore(applicationContext).use { it.setFavorite(id, favorite) }
             }
-            notifications = withContext(Dispatchers.IO) {
-                NotificationStore(applicationContext).use { it.recent() }
-            }
+            loadArchive()
         }
     }
 
@@ -109,6 +125,24 @@ class MainActivity : ComponentActivity() {
             notifications = withContext(Dispatchers.IO) {
                 NotificationStore(applicationContext).use { it.recent() }
             }
+        }
+    }
+
+    private fun restoreFromTrash(id: Long) {
+        lifecycleScope.launch {
+            withContext(Dispatchers.IO) {
+                NotificationStore(applicationContext).use { it.restore(listOf(id)) }
+            }
+            loadArchive()
+        }
+    }
+
+    private fun deletePermanently(id: Long) {
+        lifecycleScope.launch {
+            withContext(Dispatchers.IO) {
+                NotificationStore(applicationContext).use { it.deletePermanently(listOf(id)) }
+            }
+            loadArchive()
         }
     }
 
@@ -124,12 +158,16 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun SaveNotyHome(
     notifications: List<SavedNotification>,
+    selectedTab: String,
+    onTabChange: (String) -> Unit,
     query: String,
     onQueryChange: (String) -> Unit,
     permissionEnabled: Boolean,
     onEnableNotifications: () -> Unit,
     onFavorite: (Long, Boolean) -> Unit,
-    onDelete: (Long) -> Unit
+    onDelete: (Long) -> Unit,
+    onRestore: (Long) -> Unit,
+    onDeletePermanently: (Long) -> Unit
 ) {
     val filtered = notifications.filter {
         query.isBlank() ||
@@ -175,6 +213,17 @@ private fun SaveNotyHome(
             }
 
             Spacer(Modifier.height(14.dp))
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                TextButton(onClick = { onTabChange("all") }) {
+                    Text("الكل", color = if (selectedTab == "all") Turquoise else MutedText)
+                }
+                TextButton(onClick = { onTabChange("favorites") }) {
+                    Text("المفضلة", color = if (selectedTab == "favorites") Turquoise else MutedText)
+                }
+                TextButton(onClick = { onTabChange("trash") }) {
+                    Text("المحذوفات", color = if (selectedTab == "trash") Turquoise else MutedText)
+                }
+            }
             OutlinedTextField(
                 value = query,
                 onValueChange = onQueryChange,
@@ -214,7 +263,10 @@ private fun SaveNotyHome(
                         NotificationCard(
                             item = item,
                             onFavorite = { onFavorite(item.id, !item.isFavorite) },
-                            onDelete = { onDelete(item.id) }
+                            onDelete = { onDelete(item.id) },
+                            inTrash = selectedTab == "trash",
+                            onRestore = { onRestore(item.id) },
+                            onDeletePermanently = { onDeletePermanently(item.id) }
                         )
                     }
                 }
@@ -227,22 +279,34 @@ private fun SaveNotyHome(
 private fun NotificationCard(
     item: SavedNotification,
     onFavorite: () -> Unit,
-    onDelete: () -> Unit
+    onDelete: () -> Unit,
+    inTrash: Boolean,
+    onRestore: () -> Unit,
+    onDeletePermanently: () -> Unit
 ) {
     Column(
         modifier = Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(14.dp)).padding(13.dp),
         horizontalAlignment = Alignment.End
     ) {
         Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onDelete) {
-                Icon(Icons.Filled.DeleteOutline, contentDescription = "نقل إلى المحذوفات", tint = MutedText)
-            }
-            IconButton(onClick = onFavorite) {
-                Icon(
-                    if (item.isFavorite) Icons.Filled.Star else Icons.Filled.StarBorder,
-                    contentDescription = "تبديل المفضلة",
-                    tint = if (item.isFavorite) Turquoise else MutedText
-                )
+            if (inTrash) {
+                IconButton(onClick = onDeletePermanently) {
+                    Icon(Icons.Filled.DeleteForever, contentDescription = "حذف نهائي", tint = MutedText)
+                }
+                IconButton(onClick = onRestore) {
+                    Icon(Icons.Filled.Restore, contentDescription = "استعادة", tint = Turquoise)
+                }
+            } else {
+                IconButton(onClick = onDelete) {
+                    Icon(Icons.Filled.DeleteOutline, contentDescription = "نقل إلى المحذوفات", tint = MutedText)
+                }
+                IconButton(onClick = onFavorite) {
+                    Icon(
+                        if (item.isFavorite) Icons.Filled.Star else Icons.Filled.StarBorder,
+                        contentDescription = "تبديل المفضلة",
+                        tint = if (item.isFavorite) Turquoise else MutedText
+                    )
+                }
             }
             Spacer(Modifier.weight(1f))
             Column(horizontalAlignment = Alignment.End) {
